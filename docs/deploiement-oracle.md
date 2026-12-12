@@ -3,8 +3,14 @@
 Ce guide installe le bot (WAHA + bot, via Docker Compose) sur une machine virtuelle gratuite
 d'Oracle Cloud. Durée : environ 1 h la première fois.
 
-**Résultat** : une machine Ubuntu (processeur ARM) qui fait tourner les deux conteneurs 24 h/24,
-redémarre seule, et n'expose rien sur Internet à part SSH.
+**Résultat** : une machine Ubuntu qui fait tourner les deux conteneurs 24 h/24, redémarre seule,
+et n'expose rien sur Internet à part SSH.
+
+**Machine utilisée** (12/12/2026) : la petite **VM.Standard.E2.1.Micro** (processeur AMD, 1 Go de
+mémoire), car la machine ARM (Ampere A1) est restée introuvable à Paris (« Out of capacity »
+pendant des jours). Les deux sont gratuites ; ce guide décrit les deux.
+Mesuré : WAHA ≈ 300 Mo, bot ≈ 120 Mo, système + Docker ≈ 250 Mo → ça tient dans 1 Go, avec
+2 Go de mémoire de secours sur le disque (« swap », phase 4).
 
 Prérequis sur le PC (Windows 10/11) : PowerShell, qui contient déjà `ssh` et `scp`.
 
@@ -28,8 +34,8 @@ Prérequis sur le PC (Windows 10/11) : PowerShell, qui contient déjà `ssh` et 
    - Règle d'alerte : type *Actual spend*, seuil **1 %** (soit 0,01 €), e-mail = ton adresse.
    - → au moindre centime facturé, tu reçois un e-mail.
 
-⚠️ Pour rester à 0 € : ne créer **que** ce que décrit ce guide (une machine **Ampere A1**,
-un disque de démarrage de 50 Go). Pas de base de données, pas de répartiteur de charge,
+⚠️ Pour rester à 0 € : ne créer **que** ce que décrit ce guide (une machine **E2.1.Micro** ou
+**Ampere A1**, un disque de démarrage de 50 Go). Pas de base de données, pas de répartiteur de charge,
 pas de disque supplémentaire.
 
 ---
@@ -57,19 +63,22 @@ Menu ☰ → *Compute* → *Instances* → **Create instance**.
 | Réglage | Valeur |
 |---|---|
 | Name | `bot-benevoles` |
-| Image | **Canonical Ubuntu 24.04** (bouton *Change image*) |
-| Shape | *Change shape* → **Ampere** → **VM.Standard.A1.Flex**, **2 OCPU, 12 Go** de mémoire (« Always Free-eligible » doit être affiché) |
-| Networking | Créer un nouveau réseau (VCN) avec un **sous-réseau public**, et **attribuer une adresse IPv4 publique** |
+| Image | **Canonical Ubuntu 24.04** (bouton *Change image*) ; pour la petite machine, **Canonical Ubuntu 24.04 Minimal** (allégée : plus de mémoire pour le bot) |
+| Shape | *Change shape* → **Specialty and previous generation** → **VM.Standard.E2.1.Micro** (taille fixe) ; ou → **Ampere** → **VM.Standard.A1.Flex**, **1 à 2 OCPU, 6 à 12 Go**. « Always Free-eligible » doit être affiché |
+| Networking | Choisir un réseau (VCN) qui a un **sous-réseau public** (le créer avant avec *Networking → Virtual cloud networks → Start VCN Wizard* si l'option d'adresse publique est grisée), et **attribuer une adresse IPv4 publique** |
 | Add SSH keys | *Paste public keys* → coller la clé publique de la phase 2 |
 | Boot volume | Taille par défaut (≈ 50 Go) |
 
 Puis **Create**. Au bout de 1 à 2 minutes, l'état passe à *Running* : noter l'**adresse IP
 publique** affichée.
 
-- Le gratuit Ampere va jusqu'à 4 OCPU et 24 Go au total : 2 OCPU / 12 Go suffisent largement
-  (WAHA en moteur GOWS + le bot consomment quelques centaines de Mo).
-- Erreur **« Out of capacity »** : fréquente sur les machines ARM gratuites. Réessayer plus tard,
-  choisir un autre *Availability Domain*, ou demander moins (1 OCPU / 6 Go).
+- Le gratuit Ampere va jusqu'à 4 OCPU et 24 Go au total ; le gratuit E2.1.Micro, jusqu'à 2 machines.
+- Erreur **« Out of capacity »** : fréquente sur les machines gratuites, surtout ARM. Il faut
+  réessayer jusqu'à ce qu'une place se libère (parfois des jours). Un script PowerShell qui
+  redemande la machine toutes les 90 s avec l'outil `oci` (Oracle CLI) a servi ici ; il est
+  gardé hors du dépôt, avec la configuration Oracle (`$HOME\.oci\`).
+- **Clé SSH avec phrase de passe : la noter** (gestionnaire de mots de passe). Une phrase oubliée
+  ne se réinitialise pas : il faut une nouvelle clé et une nouvelle machine.
 - Le pare-feu par défaut n'ouvre que le **port 22 (SSH)** : c'est exactement ce qu'il faut.
   N'ouvrir **aucun** autre port.
 
@@ -83,19 +92,32 @@ Depuis PowerShell (remplacer `IP` par l'adresse publique) :
 ssh -i $HOME\.ssh\vps_benevoles ubuntu@IP
 ```
 
+Repère : une invite `PS C:\…` = le PC ; une invite `ubuntu@…:~$` = la machine.
+
 Puis, **sur la machine** :
 
 ```bash
-# Mises à jour du système
+# Mémoire de secours (swap) de 2 Go, utilisée seulement en dernier recours.
+# Indispensable sur la petite machine (1 Go) ; sans danger sur l'ARM.
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swap.conf && sudo sysctl -p /etc/sysctl.d/99-swap.conf
+
+# Mises à jour du système + outils absents de l'image « Minimal » (5 à 10 min sur la petite machine)
 sudo apt update && sudo apt upgrade -y
+sudo apt install -y git nano curl unattended-upgrades
 
 # Docker (script officiel) + droit d'utiliser docker sans sudo
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker ubuntu
-exit   # se déconnecter, puis se reconnecter pour que le droit soit pris en compte
+sudo reboot   # prend en compte le nouveau noyau Linux et le droit docker
 ```
 
-Après reconnexion, vérifier : `docker compose version`.
+Attendre 1 minute (« Connection refused » = pas encore redémarrée), se reconnecter, puis vérifier :
+
+```bash
+docker compose version; free -m; swapon --show; df -h /
+```
 
 Les mises à jour de sécurité d'Ubuntu s'installent automatiquement (paquet
 `unattended-upgrades`, actif par défaut).
@@ -112,8 +134,9 @@ cd Asso_Planning_benevoles
 mkdir -p secrets
 ```
 
-(Si le dépôt est privé, `git clone` demande un identifiant : utiliser un *personal access
-token* GitHub en lecture seule comme mot de passe.)
+(Pour tester une branche pas encore fusionnée : `git clone -b nom-de-la-branche …`. Si le dépôt
+est privé, `git clone` demande un identifiant : utiliser un *personal access token* GitHub en
+lecture seule comme mot de passe.)
 
 **Depuis le PC** (PowerShell, à la racine du projet), copier les deux secrets :
 
@@ -122,12 +145,14 @@ scp -i $HOME\.ssh\vps_benevoles .env ubuntu@IP:~/Asso_Planning_benevoles/.env
 scp -i $HOME\.ssh\vps_benevoles secrets\compte-service.json ubuntu@IP:~/Asso_Planning_benevoles/secrets/
 ```
 
-**Sur la machine**, adapter le `.env` (`nano .env`, Ctrl+O pour enregistrer, Ctrl+X pour quitter) :
-- ajouter `WAHA_IMAGE=devlikeapro/waha:gows-arm-2026.10.1` (processeur ARM) ;
-- **supprimer** (ou commenter) les lignes du mode développement, si elles sont présentes :
-  `WAHA_URL=http://localhost:3001` et `WAHA_WEBHOOK_URL=…`.
+**Sur la machine**, adapter le `.env` si besoin (`nano .env`, Ctrl+O pour enregistrer, Ctrl+X pour quitter) :
+- machine **ARM** seulement : ajouter `WAHA_IMAGE=devlikeapro/waha:gows-arm-2026.10.1`
+  (la petite machine E2.1.Micro est un processeur de PC classique : rien à ajouter) ;
+- **supprimer** (ou commenter) la ligne `WAHA_WEBHOOK_URL=…` du mode développement, si elle est
+  présente. (`WAHA_URL` peut rester : Docker la remplace par `http://waha:3000`.)
 
-Puis protéger les secrets et démarrer :
+Puis protéger les secrets et démarrer (premier lancement : 5 à 15 min sur la petite machine,
+le temps de télécharger WAHA, 2 Go, et de construire le bot) :
 
 ```bash
 chmod 600 .env
@@ -145,7 +170,7 @@ docker compose up -d --build
 Le tableau de bord WAHA n'est **pas** ouvert sur Internet. On y accède par un **tunnel SSH** :
 le port 3001 du PC est relié, de façon chiffrée, au port 3001 de la machine.
 
-Depuis le PC :
+Depuis le PC (**pas** depuis la machine : nouvelle fenêtre PowerShell) :
 
 ```powershell
 ssh -i $HOME\.ssh\vps_benevoles -L 3001:localhost:3001 ubuntu@IP
@@ -154,6 +179,12 @@ ssh -i $HOME\.ssh\vps_benevoles -L 3001:localhost:3001 ubuntu@IP
 Tant que cette fenêtre reste ouverte, ouvrir sur le PC : http://localhost:3001/dashboard
 (identifiant `admin`, mot de passe `WAHA_DASHBOARD_PASSWORD`), puis scanner le QR code avec le
 téléphone du bot (WhatsApp → *Appareils connectés* → *Connecter un appareil*).
+
+Session **FAILED** : normal si le QR code n'a pas été scanné à temps (WAHA abandonne au bout d'un
+moment). Bouton 🔄 *Restart* de la session, attendre *SCAN_QR_CODE*, puis 📷 et scanner vite
+(le code change toutes les ~20 s).
+
+Changer de numéro plus tard : bouton *Logout* de la session, puis scanner avec le nouveau téléphone.
 
 Si le PC avait déjà une session WAHA pour ce numéro, la supprimer dans WhatsApp
 (*Appareils connectés*) pour ne garder que celle du VPS.

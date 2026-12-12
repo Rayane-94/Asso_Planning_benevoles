@@ -28,7 +28,8 @@ services:
   waha:
     # ⚠️ Les images WAHA ne sont pas « universelles » : une pour les PC (Intel/AMD), une pour
     # les machines ARM d'Oracle. Version fixée (celle qu'on a testée) : jamais « latest »,
-    # qui peut changer sans prévenir. Sur le VPS : WAHA_IMAGE=devlikeapro/waha:gows-arm-2026.10.1
+    # qui peut changer sans prévenir. Machine ARM (Ampere A1) : WAHA_IMAGE=devlikeapro/waha:gows-arm-2026.10.1
+    # (la petite machine Oracle E2.1.Micro utilise l'image par défaut, comme le PC).
     image: ${WAHA_IMAGE:-devlikeapro/waha:gows-2026.10.1}
     container_name: waha
     restart: unless-stopped # redémarre tout seul après une panne ou un redémarrage du PC / serveur
