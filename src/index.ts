@@ -8,6 +8,7 @@
  * Lancement : npm start   (arrêt : Ctrl+C, le Journal est enregistré avant de quitter)
  */
 import { existsSync } from 'node:fs';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { join } from 'node:path';
 import { chargerConfig, ErreurConfig, resumerConfig } from './config.ts';
 import { creerEtatFichier } from './etat/etatLocal.ts';
@@ -31,7 +32,18 @@ import { creerFileExclusive } from './utils/fileExclusive.ts';
 import { creerLogger } from './utils/logger.ts';
 import { MessagerieWaha } from './whatsapp/waha.ts';
 
+/**
+ * Temps laissé à chaque adresse d'un serveur (Google en a plusieurs) pour accepter la connexion.
+ * Par défaut, Node n'attend que 250 ms avant d'abandonner une adresse. Sur la petite machine
+ * Oracle, ralentie en journée, ça ne suffisait pas : du 19 au 25/12/2026, une partie des
+ * connexions à Google échouait chaque jour de 3 h à 22 h (« connect ETIMEDOUT »), et la
+ * Sentinelle croyait le bot arrêté. 10 s laissent largement le temps.
+ */
+const DELAI_CONNEXION_PAR_ADRESSE_MS = 10_000;
+
 async function demarrer(): Promise<void> {
+  setDefaultAutoSelectFamilyAttemptTimeout(DELAI_CONNEXION_PAR_ADRESSE_MS);
+
   // 1) Configuration (.env) — s'arrête tout de suite avec un message clair si elle est incomplète
   if (existsSync('.env')) process.loadEnvFile('.env');
   const config = chargerConfig();

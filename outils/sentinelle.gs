@@ -6,7 +6,7 @@
  * Ce script n'est PAS exécuté par le bot : il se colle dans le Google Sheet
  * (Extensions → Apps Script) et tourne chez Google, toutes les 10 minutes.
  * Il surveille le tableau de bord « État du bot » et envoie un e-mail :
- *   - si « Dernier passage » a plus de 30 minutes de retard → le bot (ou la machine) est arrêté ;
+ *   - si « Dernier passage » a plus de 60 minutes de retard → le bot (ou la machine) est arrêté ;
  *   - si la ligne « WhatsApp » est 🔴 → la session WhatsApp est déconnectée ;
  *   - quand le problème est réglé → « c'est réparé ».
  * Un seul e-mail par changement d'état (jamais un e-mail toutes les 10 minutes).
@@ -20,7 +20,9 @@
 // Réglages (les noms doivent correspondre au Sheet créé par `npm run installer-sheet`)
 var ONGLET_ETAT = 'État du bot';
 var ONGLET_PARAMETRES = 'Paramètres';
-var RETARD_MAX_MINUTES = 30;
+// 60 min (30 au départ) : un trou passager (Google injoignable un moment, redémarrage) ne
+// mérite pas un e-mail ; un vrai arrêt est signalé au plus tard ~1 h 10 après.
+var RETARD_MAX_MINUTES = 60;
 var FUSEAU = 'Europe/Paris'; // le bot écrit ses heures dans ce fuseau
 // Nom affiché dans l'objet et le texte des e-mails (à adapter librement)
 var NOM_SERVICE = 'Ummanite · Automatisation des sondages bénévoles';
