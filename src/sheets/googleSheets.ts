@@ -391,8 +391,8 @@ export const DELAI_MAX_REQUETE_MS = 60_000;
 export const ATTENTES_CONNEXION_MS = [2_000, 5_000, 15_000] as const;
 
 /**
- * Lance l'appel ; si la connexion à Google n'a pas pu s'établir (serveur injoignable à cet
- * instant, vu sur la petite machine Oracle en décembre 2026), attend puis réessaie.
+ * Lance l'appel ; si la connexion à Google n'a pas pu s'établir (réseau du serveur coupé un
+ * instant : vu sur la machine Oracle en décembre 2026), attend puis réessaie.
  * Sans risque de doublon : on ne réessaie QUE si la connexion elle-même a échoué, donc si
  * Google n'a rien reçu. Une coupure en cours de requête (Google a peut-être déjà écrit)
  * n'est pas réessayée.
