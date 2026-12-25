@@ -20,7 +20,7 @@
 // Réglages (les noms doivent correspondre au Sheet créé par `npm run installer-sheet`)
 var ONGLET_ETAT = 'État du bot';
 var ONGLET_PARAMETRES = 'Paramètres';
-// 60 min (30 au départ) : un trou passager (Google injoignable un moment, redémarrage) ne
+// 60 min (30 au départ) : un trou passager (réseau coupé un moment, redémarrage) ne
 // mérite pas un e-mail ; un vrai arrêt est signalé au plus tard ~1 h 10 après.
 var RETARD_MAX_MINUTES = 60;
 var FUSEAU = 'Europe/Paris'; // le bot écrit ses heures dans ce fuseau
