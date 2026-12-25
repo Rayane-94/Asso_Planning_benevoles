@@ -8,7 +8,7 @@ Il lit l'onglet **État du bot** et envoie un e-mail :
 
 | Situation | E-mail |
 |---|---|
-| « Dernier passage » a plus de 30 min de retard | 🔴 Bot arrêté |
+| « Dernier passage » a plus de 60 min de retard | 🔴 Bot arrêté |
 | Ligne WhatsApp en 🔴 | 🔴 WhatsApp déconnecté |
 | Le problème est réglé | 🟢 Bot reparti / 🟢 WhatsApp reconnecté |
 

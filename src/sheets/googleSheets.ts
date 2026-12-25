@@ -39,7 +39,8 @@ export class GoogleSheets implements Tableur, AdministrationTableur {
       key: cle.clePrivee,
       scopes: ['https://www.googleapis.com/auth/spreadsheets'],
     });
-    this.api = sheets({ version: 'v4', auth: authentification });
+    // Délai maximal par requête : une connexion bloquée ne doit jamais figer le bot.
+    this.api = sheets({ version: 'v4', auth: authentification, timeout: DELAI_MAX_REQUETE_MS });
   }
 
   // =========================================================================
@@ -282,12 +283,12 @@ export class GoogleSheets implements Tableur, AdministrationTableur {
   }
 
   /**
-   * Lance un appel à Google (avec nouveaux essais si le quota est dépassé) et traduit les
-   * erreurs courantes en messages compréhensibles.
+   * Lance un appel à Google (avec nouveaux essais si la connexion échoue ou si le quota est
+   * dépassé) et traduit les erreurs courantes en messages compréhensibles.
    */
   private async appeler<T>(onglet: string, appel: () => Promise<T>): Promise<T> {
     try {
-      return await reessayerSiQuotaDepasse(appel);
+      return await reessayerSiConnexionImpossible(() => reessayerSiQuotaDepasse(appel));
     } catch (erreur) {
       throw new Error(expliquerErreurGoogle(erreur, onglet, this.emailCompteService), { cause: erreur });
     }
@@ -383,6 +384,59 @@ function estQuotaDepasse(erreur: unknown): boolean {
   return [code, status].some((valeur) => valeur === 429 || valeur === '429');
 }
 
+/** Délai maximal d'une requête vers Google (au-delà, elle est abandonnée et l'erreur remonte). */
+export const DELAI_MAX_REQUETE_MS = 60_000;
+
+/** Attentes avant chaque nouvel essai quand la connexion à Google n'a pas pu s'établir. */
+export const ATTENTES_CONNEXION_MS = [2_000, 5_000, 15_000] as const;
+
+/**
+ * Lance l'appel ; si la connexion à Google n'a pas pu s'établir (serveur injoignable à cet
+ * instant, vu sur la petite machine Oracle en décembre 2026), attend puis réessaie.
+ * Sans risque de doublon : on ne réessaie QUE si la connexion elle-même a échoué, donc si
+ * Google n'a rien reçu. Une coupure en cours de requête (Google a peut-être déjà écrit)
+ * n'est pas réessayée.
+ */
+export async function reessayerSiConnexionImpossible<T>(
+  appel: () => Promise<T>,
+  attentes: readonly number[] = ATTENTES_CONNEXION_MS,
+  attendre: (ms: number) => Promise<void> = (ms) => new Promise((fin) => setTimeout(fin, ms)),
+): Promise<T> {
+  for (const attente of attentes) {
+    try {
+      return await appel();
+    } catch (erreur) {
+      if (!estConnexionImpossible(erreur)) throw erreur;
+      await attendre(attente);
+    }
+  }
+  return appel(); // dernier essai : une erreur, cette fois, remonte
+}
+
+/** Codes d'erreur système qui veulent dire « la connexion n'a même pas pu s'établir ». */
+const CODES_CONNEXION_IMPOSSIBLE = ['ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN', 'ENOTFOUND'];
+
+/**
+ * L'erreur vient-elle d'une connexion qui n'a pas pu s'établir ?
+ * Les bibliothèques de Google emballent l'erreur d'origine : on la cherche dans le message
+ * (« connect ETIMEDOUT 1.2.3.4:443 », « getaddrinfo EAI_AGAIN … ») et dans les causes. Quand
+ * Node a essayé plusieurs adresses, il renvoie une AggregateError (message vide) qui regroupe
+ * une erreur par adresse : elles doivent toutes être des échecs de connexion.
+ */
+export function estConnexionImpossible(erreur: unknown, profondeur = 0): boolean {
+  if (erreur === null || typeof erreur !== 'object' || profondeur > 5) return false;
+  const { message, syscall, code, cause, errors } = erreur as {
+    message?: unknown; syscall?: unknown; code?: unknown; cause?: unknown; errors?: unknown;
+  };
+  if (Array.isArray(errors) && errors.length > 0) {
+    return errors.every((sousErreur) => estConnexionImpossible(sousErreur, profondeur + 1));
+  }
+  const codes = CODES_CONNEXION_IMPOSSIBLE.join('|');
+  if (typeof message === 'string' && new RegExp(`\\b(connect|getaddrinfo) (${codes})\\b`).test(message)) return true;
+  if ((syscall === 'connect' || syscall === 'getaddrinfo') && CODES_CONNEXION_IMPOSSIBLE.includes(String(code))) return true;
+  return estConnexionImpossible(cause, profondeur + 1);
+}
+
 /** Transforme une erreur de l'API Google en message qui dit quoi faire. */
 export function expliquerErreurGoogle(erreur: unknown, onglet: string, emailCompteService: string): string {
   const code = (erreur as { code?: unknown })?.code;
@@ -395,6 +449,10 @@ export function expliquerErreurGoogle(erreur: unknown, onglet: string, emailComp
   }
   if (code === 429 || code === '429') {
     return 'Trop de requêtes vers Google (quota dépassé), même après plusieurs essais pendant près de 2 minutes.';
+  }
+  if (estConnexionImpossible(erreur)) {
+    return `Google injoignable (onglet « ${onglet} ») : connexion impossible, même après plusieurs essais. ` +
+      'Souvent passager ; si ça dure, vérifier la connexion Internet du serveur.';
   }
   if (/Unable to parse range/i.test(message)) {
     return `Onglet « ${onglet} » introuvable. (Lancer « npm run installer-sheet ».)`;
